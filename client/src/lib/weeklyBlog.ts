@@ -28,14 +28,19 @@ export async function generateWeeklyBlog() {
         const slug = slugify(generated.title)
         const FIRM_PHONE_NUMBER = "510-846-0928";
         const CTA_TEXT = "Get a free case review, contact GOC Legal today.";
-
         const imageResp = await openai.responses.create({
             model: "gpt-5",
-            tools: [{ type: "image_generation" }],
+            tools: [{
+                type: "image_generation",
+                model: "gpt-image-2.6-sunburst",
+                action: "generate",
+                quality: "high",
+                size: "1536x1024",
+                output_format: "jpeg"
+            }],
             tool_choice: { type: "image_generation" },
             input: imageRespInput(generated.title)
-        })
-
+        });
         const imageBase64 = extractImageBase64(imageResp)
         const imageBuffer = Buffer.from(imageBase64, "base64")
         const uploadedImage = await serverClient.assets.upload("image", imageBuffer, { filename: `${slug}.jpeg`, contentType: "image/jpeg" });

@@ -108,7 +108,13 @@ async function generateImage({ caption, template = "instagram", weekNumber }: { 
     `;
 
     const size: "1024x1024" | "1024x1536" = isYoutube ? "1024x1536" : "1024x1024";
-    const img = await openai.images.edit({ model: "gpt-image-1.5", image: images, prompt: imgPrompt, size, input_fidelity: "high", quality: "high" });
+    const img = await openai.images.edit({
+      model: "gpt-image-2.6-sunburst",
+      image: images,
+      prompt: imgPrompt,
+      size,
+      quality: "high",
+    });
     const b64 = img.data?.[0]?.b64_json;
     if (!b64) {
       throw new Error("OpenAI image generation returned no image data.");
@@ -348,6 +354,48 @@ async function uploadYoutubeVideo({ videoBuffer, title, description }: { videoBu
   return uploadData.id as string;
 }
 
+// Publish B-roll directly to TikTok using the Content Posting API.
+async function publishTikTokVideo({ videoBuffer, caption }: { videoBuffer: Buffer; caption: string }): Promise<string> {
+  const token = process.env.TIKTOK_ACCESS_TOKEN;
+  if (!token) throw new Error("TIKTOK_ACCESS_TOKEN is not configured.");
+  const api = "https://open.tiktokapis.com/v2";
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json; charset=UTF-8" };
+  const creatorRes = await fetch(`${api}/post/publish/creator_info/query/`, { method: "POST", headers });
+  const creator = await creatorRes.json();
+  if (!creatorRes.ok || creator.error?.code !== "ok") throw new Error(`TikTok creator query failed: ${JSON.stringify(creator)}`);
+  const privacy = process.env.TIKTOK_PRIVACY_LEVEL || "PUBLIC_TO_EVERYONE";
+  if (!creator.data?.privacy_level_options?.includes(privacy)) throw new Error(`TikTok privacy level ${privacy} is unavailable.`);
+  const chunkSize = Math.min(videoBuffer.length, 10 * 1024 * 1024);
+  const initRes = await fetch(`${api}/post/publish/video/init/`, {
+    method: "POST", headers,
+    body: JSON.stringify({
+      post_info: { title: caption.slice(0, 2200), privacy_level: privacy, brand_organic_toggle: true, is_aigc: true },
+      source_info: { source: "FILE_UPLOAD", video_size: videoBuffer.length, chunk_size: chunkSize, total_chunk_count: Math.ceil(videoBuffer.length / chunkSize) }
+    })
+  });
+  const init = await initRes.json();
+  if (!initRes.ok || init.error?.code !== "ok" || !init.data?.publish_id || !init.data?.upload_url) throw new Error(`TikTok upload initialization failed: ${JSON.stringify(init)}`);
+  for (let start = 0; start < videoBuffer.length; start += chunkSize) {
+    const end = Math.min(start + chunkSize, videoBuffer.length);
+    const upload = await fetch(init.data.upload_url, {
+      method: "PUT",
+      headers: { "Content-Type": "video/mp4", "Content-Length": String(end - start), "Content-Range": `bytes ${start}-${end - 1}/${videoBuffer.length}` },
+      body: new Uint8Array(videoBuffer.subarray(start, end))
+    });
+    if (!upload.ok) throw new Error(`TikTok video upload failed: ${upload.status} ${await upload.text()}`);
+  }
+  const deadline = Date.now() + 10 * 60_000;
+  while (Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    const statusRes = await fetch(`${api}/post/publish/status/fetch/`, { method: "POST", headers, body: JSON.stringify({ publish_id: init.data.publish_id }) });
+    const status = await statusRes.json();
+    if (!statusRes.ok || status.error?.code !== "ok") throw new Error(`TikTok status check failed: ${JSON.stringify(status)}`);
+    if (status.data?.status === "PUBLISH_COMPLETE") return init.data.publish_id;
+    if (["FAILED", "SEND_TO_USER_INBOX"].includes(status.data?.status)) throw new Error(`TikTok publishing failed: ${JSON.stringify(status.data)}`);
+  }
+  throw new Error(`TikTok publishing timed out; publish ID: ${init.data.publish_id}`);
+}
+
 async function uploadGBPMedia({ accountId, locationId, imageUrl }: { accountId: string; locationId: string; imageUrl: string }) {
   const accessToken = await getGoogleAccessToken();
   const url = `https://mybusiness.googleapis.com/v4/accounts/${accountId}/locations/${locationId}/media`;
@@ -471,6 +519,13 @@ export async function processWeeklyBrollVideo({ weeklyAdId, heygenVideoId, heyge
       await serverClient.patch(ad._id).set({ youtubeVideoId }).commit();
     }
 
+    // Publish TikTok video.
+    let tikTokPublishId = ad.tikTokPublishId;
+    if (!tikTokPublishId) {
+      tikTokPublishId = await publishTikTokVideo({ videoBuffer: renderedBuffer, caption: buildInstagramCaption(ad.caption, ad.hashtags) });
+      await serverClient.patch(ad._id).set({ tikTokPublishId }).commit();
+    }
+
     // Google Business Profile.
     let gbpMediaName = ad.gbpMediaName;
     if (!gbpMediaName) {
@@ -487,9 +542,8 @@ export async function processWeeklyBrollVideo({ weeklyAdId, heygenVideoId, heyge
     if (tempAvatarPath) await fs.promises.unlink(tempAvatarPath).catch(() => { });
 
     // Static post IDs are preserved from generateWeeklyAd().
-    await notifySlackResult("Weekly Ad Completed", { weeklyAdId, videoUrl: reelUrl, heygenVideoId, instagramPostId, facebookPostId, instagramReelId, facebookReelId, youtubeVideoId, gbpMediaName, durationMs: Date.now() - started }).catch(err => console.error("[SLACK] Completion notification failed:", err));
-
-    return { ok: true, weeklyAdId, videoUrl: reelUrl, heygenVideoId, instagramPostId, facebookPostId, instagramReelId, facebookReelId, youtubeVideoId, gbpMediaName };
+    await notifySlackResult("Weekly Ad Completed", { weeklyAdId, videoUrl: reelUrl, heygenVideoId, instagramPostId, facebookPostId, instagramReelId, facebookReelId, youtubeVideoId, tikTokPublishId, gbpMediaName, durationMs: Date.now() - started }).catch(err => console.error("[SLACK] Completion notification failed:", err));
+    return { ok: true, weeklyAdId, videoUrl: reelUrl, heygenVideoId, instagramPostId, facebookPostId, instagramReelId, facebookReelId, youtubeVideoId, tikTokPublishId, gbpMediaName };
   } catch (err) {
     if (tempAvatarPath) await fs.promises.unlink(tempAvatarPath).catch(() => { });
 
