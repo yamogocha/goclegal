@@ -24,14 +24,10 @@ export const clientType = defineType({
         // Health insurance
         defineField({ name: "clientHealthInsurance", title: "Health Insurance", type: "string", validation: Rule => Rule.required() }),
         defineField({ name: "clientHealthInsuranceMemberNumber", title: "Health Insurance Member Number", type: "string", validation: Rule => Rule.required() }),
-        // Medical
-        defineField({ name: "injuries", title: "Description of Injuries", type: "text", validation: Rule => Rule.required() }),
-        defineField({ name: "medicalCare", title: "Description of Medical Care Received", type: "text", validation: Rule => Rule.required() }),
-        defineField({ name: "medicalProvider", title: "Name and Address of Medical Provider", type: "text", validation: Rule => Rule.required() }),
         // Documents
         defineField({ name: "driverLicense", title: "California Driver License", type: "array", of: [{ type: "file", options: { accept: "image/*,.pdf" } }] }),
         defineField({ name: "healthInsuranceCards", title: "Health Insurance Cards", type: "array", of: [{ type: "file", options: { accept: "image/*,.pdf" } }], validation: Rule => Rule.required().min(1) }),
-        defineField({ name: "medicalRecords", title: "Medical Records", type: "array", of: [{ type: "file", options: { accept: "image/*,.pdf" } }] }),
+        defineField({ name: "medicalRecords", title: "Medical Records", type: "reference", to: [{ type: "medicalRecordsType" }] }),
         defineField({ name: "vehicleDamagePhotos", title: "Vehicle Damage Photos", type: "array", of: [{ type: "file", options: { accept: "image/*,.pdf" } }] }),
         defineField({ name: "declarationPage", title: "Client’s Declaration Page", type: "file", options: { accept: "image/*,.pdf" } }),
         // Collision
@@ -61,60 +57,11 @@ export const clientType = defineType({
         // Uber claim reference.
         defineField({ name: "uberReferenceNumber", title: "Uber Reference Number", type: "string" }),
         // Intake
-        defineField({
-            name: "intakeStatus",
-            title: "Intake Status",
-            type: "string",
-            initialValue: "not_started",
-            options: {
-                list: [
-                    { title: "Not Started", value: "not_started" },
-                    { title: "Link Sent", value: "link_sent" },
-                    { title: "In Progress", value: "in_progress" },
-                    { title: "Submitted", value: "submitted" },
-                    { title: "Reviewed", value: "reviewed" },
-                ],
-            },
-        }),
+        defineField({ name: "intakeStatus", title: "Intake Status", type: "string", initialValue: "not_started", options: { list: [{ title: "Not Started", value: "not_started" }, { title: "Link Sent", value: "link_sent" }, { title: "In Progress", value: "in_progress" }, { title: "Submitted", value: "submitted" }, { title: "Reviewed", value: "reviewed" }] } }),
         defineField({ name: "intakeStartedAt", title: "Intake Started At", type: "datetime" }),
         defineField({ name: "intakeSubmittedAt", title: "Intake Submitted At", type: "datetime" }),
         // Communication history
-        defineField({
-            name: "communications",
-            title: "Communications",
-            type: "array",
-            of: [{
-                type: "object",
-                fields: [
-                    defineField({ name: "direction", title: "Direction", type: "string", options: { list: [{ title: "Outbound", value: "outbound" }, { title: "Inbound", value: "inbound" }] } }),
-                    defineField({ name: "channel", title: "Channel", type: "string", options: { list: [{ title: "SMS", value: "sms" }, { title: "Email", value: "email" }] } }),
-                    defineField({
-                        name: "type",
-                        title: "Message Type",
-                        type: "string",
-                        options: {
-                            list: [
-                                { title: "General", value: "general" },
-                                { title: "Intake Link", value: "intake_link" },
-                                { title: "SMS Consent Confirmation", value: "sms_consent_confirmation" },
-                                { title: "Intake Reminder", value: "intake_reminder" },
-                                { title: "Attorney Message", value: "attorney_message" },
-                                { title: "Document Request", value: "document_request" },
-                                { title: "Contract", value: "contract" },
-                                { title: "Treatment Reminder", value: "treatment_reminder" },
-                                { title: "Appointment Reminder", value: "appointment_reminder" },
-                                { title: "System", value: "system" },
-                            ],
-                        },
-                    }),
-                    defineField({ name: "message", title: "Message", type: "text" }),
-                    defineField({ name: "status", title: "Status", type: "string", options: { list: [{ title: "Queued", value: "queued" }, { title: "Sent", value: "sent" }, { title: "Delivered", value: "delivered" }, { title: "Failed", value: "failed" }, { title: "Received", value: "received" }] } }),
-                    defineField({ name: "providerMessageId", title: "Provider Message ID", type: "string" }),
-                    defineField({ name: "sentAt", title: "Sent At", type: "datetime" }),
-                    defineField({ name: "deliveredAt", title: "Delivered At", type: "datetime" }),
-                ],
-            }],
-        }),
+        defineField({ name: "communications", title: "Communications", type: "array", of: [{ type: "object", fields: [defineField({ name: "direction", title: "Direction", type: "string", options: { list: [{ title: "Outbound", value: "outbound" }, { title: "Inbound", value: "inbound" }] } }), defineField({ name: "channel", title: "Channel", type: "string", options: { list: [{ title: "SMS", value: "sms" }, { title: "Email", value: "email" }] } }), defineField({ name: "type", title: "Message Type", type: "string", options: { list: [{ title: "General", value: "general" }, { title: "Intake Link", value: "intake_link" }, { title: "SMS Consent Confirmation", value: "sms_consent_confirmation" }, { title: "Intake Reminder", value: "intake_reminder" }, { title: "Attorney Message", value: "attorney_message" }, { title: "Document Request", value: "document_request" }, { title: "Contract", value: "contract" }, { title: "Treatment Reminder", value: "treatment_reminder" }, { title: "Appointment Reminder", value: "appointment_reminder" }, { title: "System", value: "system" }] } }), defineField({ name: "message", title: "Message", type: "text" }), defineField({ name: "status", title: "Status", type: "string", options: { list: [{ title: "Queued", value: "queued" }, { title: "Sent", value: "sent" }, { title: "Delivered", value: "delivered" }, { title: "Failed", value: "failed" }, { title: "Received", value: "received" }] } }), defineField({ name: "providerMessageId", title: "Provider Message ID", type: "string" }), defineField({ name: "sentAt", title: "Sent At", type: "datetime" }), defineField({ name: "deliveredAt", title: "Delivered At", type: "datetime" })] }] }),
         defineField({ name: "lastCommunicationAt", title: "Last Communication At", type: "datetime" }),
         defineField({ name: "lastInboundMessageAt", title: "Last Inbound Message At", type: "datetime" }),
         defineField({ name: "lastOutboundMessageAt", title: "Last Outbound Message At", type: "datetime" }),
