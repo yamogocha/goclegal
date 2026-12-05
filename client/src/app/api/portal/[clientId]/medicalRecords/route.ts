@@ -260,7 +260,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
             if (!body.shareKey) return NextResponse.json({ error: "Missing share key" }, { status: 400 });
             const selected = shares.find((s: any) => s._key === body.shareKey);
             if (!selected) return NextResponse.json({ error: "Share link not found" }, { status: 404 });
-            await serverClient.patch(client.medicalRecordsId)
+            await serverClient.patch(medicalRecordsId)
                 .unset([`medicalRecordShares[tokenHash=="${selected.tokenHash}"]`])
                 .set({ updatedAt: now })
                 .commit();
