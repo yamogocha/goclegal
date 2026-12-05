@@ -12,7 +12,7 @@ function flattenAssetRefs(value: any): string[] {
   return (Array.isArray(value) ? value.flat(Infinity) : []).filter((item: unknown): item is string => typeof item === "string");
 }
 
-export default async function SharedMedicalRecordPage({ params }: { params: { shareToken: string } }) {
+export default async function SharedMedicalRecordPage({ params }: { params: Promise<{ shareToken: string }> }) {
   const { shareToken } = await params;
   if (!/^[A-Za-z0-9_-]{43}$/.test(shareToken)) notFound();
   const tokenHash = createHash("sha256").update(shareToken).digest("hex");
