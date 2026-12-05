@@ -239,7 +239,8 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     try {
         const { clientId } = await context.params, client = await getClient(clientId);
         if (!client?._id) return NextResponse.json({ error: "Client not found" }, { status: 404 });
-        if (!client.medicalRecordsId) return NextResponse.json({ error: "Medical records document not found" }, { status: 404 });
+        const medicalRecordsId = typeof client.medicalRecordsId === "string" ? client.medicalRecordsId : "";
+        if (!medicalRecordsId) return NextResponse.json({ error: "Medical records document not found" }, { status: 404 });
         const body = await req.json(), shares = client.medicalRecordShares || [], now = new Date().toISOString();
         if (body.action === "shareMultiple") {
             const recipient = typeof body.recipient === "string" ? body.recipient.trim().slice(0, 200) : "";
@@ -251,7 +252,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
             if (selected.some((f: any) => !f)) return NextResponse.json({ error: "One or more selected images were not found for this client" }, { status: 404 });
             const shareToken = randomBytes(32).toString("base64url"), tokenHash = createHash("sha256").update(shareToken).digest("hex"), expiresAt = new Date(Date.now() + SHARE_EXPIRY_DAYS * 86400000).toISOString();
             const added = selected.map((f: any) => ({ _key: randomUUID(), _type: "medicalRecordShare", assetId: f.asset._id, fileName: f.asset.originalFilename || "medical-image.dcm", recipient, tokenHash, createdAt: now, expiresAt, revokedAt: null }));
-            await serverClient.patch(client.medicalRecordsId).setIfMissing({ medicalRecordShares: [] }).append("medicalRecordShares", added).set({ updatedAt: now }).commit();
+            await serverClient.patch(medicalRecordsId).setIfMissing({ medicalRecordShares: [] }).append("medicalRecordShares", added).set({ updatedAt: now }).commit();
             const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || req.nextUrl.origin).replace(/\/+$/, "");
             return NextResponse.json({ success: true, shareUrl: `${baseUrl}/medicalRecord/${shareToken}`, expiresAt, shares: added.map(({ _key, assetId, fileName, recipient }: any) => ({ _key, assetId, fileName, recipient, expiresAt })) });
         }
