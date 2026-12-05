@@ -286,7 +286,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
         const study = studies.find((item: any) => item._key === body.studyKey);
         if (!study) return NextResponse.json({ error: "MRI study not found" }, { status: 404 });
 
-        const assetIds = Array.from(new Set((study.files || []).map((file: any) => file.asset?._id).filter(Boolean)));
+        const assetIds: string[] = Array.from(new Set<string>((study.files || []).map((file: any) => file.asset?._id).filter((id: unknown): id is string => typeof id === "string" && id.length > 0)));
         const now = new Date().toISOString();
         const remainingStudies = studies.filter((item: any) => item._key !== body.studyKey);
         const currentShares = Array.isArray(client.medicalRecordShares) ? client.medicalRecordShares : [];
