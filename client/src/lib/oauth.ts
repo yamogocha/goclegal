@@ -48,7 +48,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 });
 
 export default auth((req) => {
-  if (!req.auth) return NextResponse.redirect(new URL(`/api/auth/signin?callbackUrl=${encodeURIComponent(req.url)}`, req.url));
+  const isPublicMedicalRecordShare =
+    req.method === "GET" &&
+    req.nextUrl.pathname === "/api/portal/share/medicalRecords" &&
+    Boolean(req.nextUrl.searchParams.get("shareToken"));
+
+  if (isPublicMedicalRecordShare) return NextResponse.next();
+
+  if (!req.auth) {
+    return NextResponse.redirect(
+      new URL(`/api/auth/signin?callbackUrl=${encodeURIComponent(req.url)}`, req.url)
+    );
+  }
 });
 
 export const config = {

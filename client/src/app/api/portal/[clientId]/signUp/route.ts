@@ -21,47 +21,142 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ cl
     try {
         const { clientId } = await params, token = req.nextUrl.searchParams.get("token") || undefined, access = await authorize(clientId, token);
         if (!access) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        const existing = await getRecord(clientId);
+        const existing = await serverClient.fetch(groq`*[_type=="clientType" && (_id==$clientId || clientId==$clientId)][0]{_id,medicalRecords->{_id}}`, { clientId }, { cache: "no-store" });
         if (!existing?._id) return NextResponse.json({ error: "Client not found" }, { status: 404 });
-        const data: unknown = await req.json();
+        const data = await req.json();
         if (!data || typeof data !== "object" || Array.isArray(data)) return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
-        const input = data as Record<string, unknown>, patchData: Record<string, unknown> = {};
-        for (const field of scalarFields) if (field in input) patchData[field] = typeof input[field] === "string" ? input[field] : "";
-        patchData.updatedAt = new Date().toISOString();
-        if (Object.keys(patchData).length > 1) await serverClient.patch(existing._id).set(patchData).commit();
+        const input = data as Record<string, unknown>, clientPatch: Record<string, unknown> = {}, medicalPatch: Record<string, unknown> = {};
+        for (const field of scalarFields) if (field in input) (["injuries", "medicalCare", "medicalProvider"].includes(field) ? medicalPatch : clientPatch)[field] = typeof input[field] === "string" ? input[field] : "";
+        const now = new Date().toISOString();
+        if (Object.keys(clientPatch).length) await serverClient.patch(existing._id).set({ ...clientPatch, updatedAt: now }).commit();
+        if (Object.keys(medicalPatch).length) {
+            let medicalRecordsId = existing.medicalRecords?._id;
+            if (!medicalRecordsId) {
+                const doc = await serverClient.create({ _type: "medicalRecordsType", client: { _type: "reference", _ref: existing._id }, createdAt: now });
+                medicalRecordsId = doc._id;
+                await serverClient.patch(existing._id).set({ medicalRecords: { _type: "reference", _ref: medicalRecordsId } }).commit();
+            }
+            await serverClient.patch(medicalRecordsId).set({ ...medicalPatch, updatedAt: now }).commit();
+        }
         return NextResponse.json({ success: true });
-    } catch (error) { console.error("AUTOSAVE SIGNUP ERROR", error); return NextResponse.json({ error: "Unable to autosave intake" }, { status: 500 }); }
+    } catch (error) {
+        console.error("AUTOSAVE SIGNUP ERROR", error);
+        return NextResponse.json({ error: "Unable to autosave intake" }, { status: 500 });
+    }
 }
+
 export async function POST(req: NextRequest, { params }: { params: Promise<{ clientId: string }> }) {
     try {
         const { clientId } = await params, formData = await req.formData(), tokenValue = formData.get("token"), token = typeof tokenValue === "string" ? tokenValue : undefined, access = await authorize(clientId, token);
         if (!access) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        const existing = await serverClient.fetch(groq`*[_type=="clientType" && (_id==$clientId || clientId==$clientId)][0]{_id,driverLicense,healthInsuranceCards,medicalRecords,vehicleDamagePhotos,declarationPage}`, { clientId }, { cache: "no-store" });
+
+        const existing = await serverClient.fetch(groq`*[_type=="clientType" && (_id==$clientId || clientId==$clientId)][0]{_id,clientName,medicalRecords->{_id},driverLicense,healthInsuranceCards,vehicleDamagePhotos,declarationPage}`, { clientId }, { cache: "no-store" });
         if (!existing?._id) return NextResponse.json({ error: "Client not found" }, { status: 404 });
-        const patchData: Record<string, unknown> = {};
-        for (const field of scalarFields) { const value = formData.get(field); patchData[field] = typeof value === "string" ? value : ""; }
+
+        const now = new Date().toISOString();
+        let medicalRecordsId = existing.medicalRecords?._id as string | undefined;
+
+        // Create the separate medical records document if the client has no reference yet.
+        if (!medicalRecordsId) {
+            const medicalRecordsDoc = await serverClient.create({
+                _type: "medicalRecordsType",
+                client: { _type: "reference", _ref: existing._id },
+                createdAt: now,
+                updatedAt: now,
+            });
+            medicalRecordsId = medicalRecordsDoc._id;
+            await serverClient.patch(existing._id).set({
+                medicalRecords: { _type: "reference", _ref: medicalRecordsId },
+            }).commit();
+        }
+
+        const clientPatch: Record<string, unknown> = {};
+        const medicalRecordsPatch: Record<string, unknown> = {};
+
+        for (const field of scalarFields) {
+            const value = formData.get(field);
+            const normalizedValue = typeof value === "string" ? value : "";
+            if (["injuries", "medicalCare", "medicalProvider"].includes(field)) {
+                medicalRecordsPatch[field] = normalizedValue;
+            } else {
+                clientPatch[field] = normalizedValue;
+            }
+        }
+
         for (const field of arrayFileFields) {
             const files = formData.getAll(field).filter((value): value is File => value instanceof File && value.size > 0);
             if (!files.length) continue;
+
             const uploaded = [];
             for (const file of files) {
-                const asset = await serverClient.assets.upload("file", Buffer.from(await file.arrayBuffer()), { filename: file.name, contentType: file.type || "application/octet-stream" });
-                uploaded.push({ _key: `${Date.now()}-${Math.random().toString(36).slice(2)}`, _type: "file", asset: { _type: "reference", _ref: asset._id } });
+                const asset = await serverClient.assets.upload("file", Buffer.from(await file.arrayBuffer()), {
+                    filename: file.name,
+                    contentType: file.type || "application/octet-stream",
+                });
+                uploaded.push({
+                    _key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+                    _type: "file",
+                    asset: { _type: "reference", _ref: asset._id },
+                });
             }
-            const oldFiles = (existing as Record<string, any>)[field];
-            patchData[field] = [...(Array.isArray(oldFiles) ? oldFiles : []), ...uploaded];
+
+            if (field === "medicalRecords") {
+                const oldFiles = await serverClient.fetch(
+                    groq`*[_type=="medicalRecordsType" && _id==$id][0].medicalRecordFiles`,
+                    { id: medicalRecordsId },
+                    { cache: "no-store" },
+                );
+                medicalRecordsPatch.medicalRecordFiles = [
+                    ...(Array.isArray(oldFiles) ? oldFiles : []),
+                    ...uploaded,
+                ];
+            } else {
+                const oldFiles = (existing as Record<string, any>)[field];
+                clientPatch[field] = [
+                    ...(Array.isArray(oldFiles) ? oldFiles : []),
+                    ...uploaded,
+                ];
+            }
         }
+
         const declarationPage = formData.get("declarationPage");
         if (declarationPage instanceof File && declarationPage.size > 0) {
-            const asset = await serverClient.assets.upload("file", Buffer.from(await declarationPage.arrayBuffer()), { filename: declarationPage.name, contentType: declarationPage.type || "application/octet-stream" });
-            patchData.declarationPage = { _type: "file", asset: { _type: "reference", _ref: asset._id } };
+            const asset = await serverClient.assets.upload("file", Buffer.from(await declarationPage.arrayBuffer()), {
+                filename: declarationPage.name,
+                contentType: declarationPage.type || "application/octet-stream",
+            });
+            clientPatch.declarationPage = {
+                _type: "file",
+                asset: { _type: "reference", _ref: asset._id },
+            };
         }
-        const now = new Date().toISOString();
-        patchData.intakeStatus = "submitted"; patchData.intakeSubmittedAt = now; patchData.updatedAt = now;
-        const result = await serverClient.patch(existing._id).set(patchData).commit();
-        return NextResponse.json({ success: true, clientId: access.clientId, intakeStatus: "submitted", savedId: result._id });
-    } catch (error) { console.error("SUBMIT SIGNUP ERROR", error); return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to submit intake" }, { status: 500 }); }
+
+        clientPatch.intakeStatus = "submitted";
+        clientPatch.intakeSubmittedAt = now;
+        clientPatch.updatedAt = now;
+        medicalRecordsPatch.updatedAt = now;
+
+        if (Object.keys(clientPatch).length) {
+            await serverClient.patch(existing._id).set(clientPatch).commit();
+        }
+        if (Object.keys(medicalRecordsPatch).length) {
+            await serverClient.patch(medicalRecordsId).set(medicalRecordsPatch).commit();
+        }
+
+        return NextResponse.json({
+            success: true,
+            clientId: access.clientId,
+            intakeStatus: "submitted",
+            savedId: existing._id,
+        });
+    } catch (error) {
+        console.error("SUBMIT SIGNUP ERROR", error);
+        return NextResponse.json({
+            error: error instanceof Error ? error.message : "Unable to submit intake",
+        }, { status: 500 });
+    }
 }
+
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ clientId: string }> }) {
     try {
         const { clientId } = await params, token = req.nextUrl.searchParams.get("token") || undefined, access = await authorize(clientId, token);

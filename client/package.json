@@ -3,13 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
     "googleAds": "dotenv -e .env.local -- tsx ./scripts/googleAds.ts"
   },
   "dependencies": {
+    "@cornerstonejs/core": "^5.17.1",
+    "@cornerstonejs/dicom-image-loader": "^5.17.1",
     "@fontsource/eb-garamond": "^5.2.7",
     "@fontsource/open-sauce-two": "^5.2.5",
     "@sanity/client": "^7.13.1",
@@ -17,6 +19,7 @@
     "@types/fluent-ffmpeg": "^2.1.28",
     "@vercel/blob": "^2.0.1",
     "canvas": "^3.2.3",
+    "dicom-parser": "^1.8.21",
     "docx": "^9.6.1",
     "docx-preview": "^0.4.0",
     "docxtemplater": "^3.69.3",

@@ -1,15 +1,24 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { groq } from "next-sanity";
-import { detectInterrogatoryType, loadFormInterrogatoryPdfQuestions, loadSpecialInterrogatoryPdfQuestions } from "@/lib/pdfToDocx";
+import {
+    detectInterrogatoryType,
+    loadFormInterrogatoryPdfQuestions,
+    loadSpecialInterrogatoryPdfQuestions,
+} from "@/lib/pdfToDocx";
 import { sendSms } from "@/lib/communication";
 import { serverClient } from "@/sanity/serverClient";
 import crypto from "crypto";
 
-// Load client and its interrogatory.
-export async function GET(req: NextRequest, context: { params: Promise<{ clientId: string }> }) {
+// Load client, referenced medical records, and interrogatory.
+export async function GET(
+    req: NextRequest,
+    context: { params: Promise<{ clientId: string }> }
+) {
     try {
         const { clientId } = await context.params;
         const decodedClientId = decodeURIComponent(clientId);
+
         const data = await serverClient.fetch(
             groq`*[_type == "clientType" && (_id == $clientId || clientId == $clientId)][0]{
         _id,
@@ -18,16 +27,31 @@ export async function GET(req: NextRequest, context: { params: Promise<{ clientI
         clientPhone,
         clientEmail,
         clientAccessToken,
-        clientPortalCode,
+        "clientPortalCode": coalesce(portalShortCode, clientPortalCode),
         intakeStatus,
         clientAutoInsurance,
         clientPolicyNumber,
         clientClaimNumber,
         clientHealthInsurance,
         clientHealthInsuranceMemberNumber,
-        injuries,
-        medicalCare,
-        medicalProvider,
+        "medicalRecordsId": medicalRecords->_id,
+        "injuries": medicalRecords->injuries,
+        "medicalCare": medicalRecords->medicalCare,
+        "medicalProvider": medicalRecords->medicalProvider,
+        "medicalRecordFiles": medicalRecords->medicalRecordFiles[]{
+          _key,
+          "asset": asset->{_id, originalFilename, mimeType, size}
+        },
+        "medicalRecordShares": medicalRecords->medicalRecordShares[]{
+          _key,
+          _type,
+          assetId,
+          fileName,
+          tokenHash,
+          createdAt,
+          expiresAt,
+          revokedAt
+        },
         collisionLocation,
         collisionDate,
         collisionDescription,
@@ -53,24 +77,44 @@ export async function GET(req: NextRequest, context: { params: Promise<{ clientI
           status,
           interrogatoryType,
           "clientId": client._ref
+        },
+        "mriImages": medicalRecords->mriImages[]{
+          _key,
+          title,
+          uploadedAt,
+          files[]{
+            _key,
+            "asset": asset->{_id, originalFilename, mimeType, size}
+          }
         }
       }`,
             { clientId: decodedClientId },
             { perspective: "published" }
         );
-        if (!data) return NextResponse.json({ error: "Client not found" }, { status: 404 });
+
+        if (!data) {
+            return NextResponse.json({ error: "Client not found" }, { status: 404 });
+        }
+
         return NextResponse.json(data);
     } catch (e: unknown) {
         console.error("LOAD CLIENT ERROR", e);
-        return NextResponse.json({ error: e instanceof Error ? e.message : "Unable to load client" }, { status: 500 });
+        return NextResponse.json(
+            { error: e instanceof Error ? e.message : "Unable to load client" },
+            { status: 500 }
+        );
     }
 }
 
 // Add interrogatories and send the client a secure questionnaire link.
-export async function POST(req: Request, context: { params: Promise<{ clientId: string }> }) {
+export async function POST(
+    req: Request,
+    context: { params: Promise<{ clientId: string }> }
+) {
     try {
         const { clientId } = await context.params;
         const decodedClientId = decodeURIComponent(clientId);
+
         const existingClient = await serverClient.fetch(
             groq`*[_type == "clientType" && (_id == $clientId || clientId == $clientId)][0]{
         _id,
@@ -78,35 +122,53 @@ export async function POST(req: Request, context: { params: Promise<{ clientId: 
         clientName,
         clientPhone,
         clientAccessToken,
-        clientPortalCode
+        "clientPortalCode": coalesce(portalShortCode, clientPortalCode)
       }`,
             { clientId: decodedClientId }
         );
 
-        if (!existingClient) return NextResponse.json({ error: "Client not found" }, { status: 404 });
-        if (!existingClient.clientAccessToken) return NextResponse.json({ error: "Client access token is missing" }, { status: 400 });
-        if (!existingClient.clientPortalCode) return NextResponse.json({ error: "Client portal code is missing" }, { status: 400 });
-        if (!existingClient.clientPhone) return NextResponse.json({ error: "Client phone number is missing" }, { status: 400 });
+        if (!existingClient) {
+            return NextResponse.json({ error: "Client not found" }, { status: 404 });
+        }
+        if (!existingClient.clientAccessToken) {
+            return NextResponse.json({ error: "Client access token is missing" }, { status: 400 });
+        }
+        if (!existingClient.clientPortalCode) {
+            return NextResponse.json({ error: "Client portal code is missing" }, { status: 400 });
+        }
+        if (!existingClient.clientPhone) {
+            return NextResponse.json({ error: "Client phone number is missing" }, { status: 400 });
+        }
 
         const formData = await req.formData();
         const file = formData.get("file") as File | null;
-        if (!file) return NextResponse.json({ error: "No PDF uploaded" }, { status: 400 });
-        if (file.type !== "application/pdf") return NextResponse.json({ error: "Only PDF interrogatories are supported" }, { status: 400 });
+
+        if (!file) {
+            return NextResponse.json({ error: "No PDF uploaded" }, { status: 400 });
+        }
+        if (file.type !== "application/pdf") {
+            return NextResponse.json({ error: "Only PDF interrogatories are supported" }, { status: 400 });
+        }
 
         const buffer = await file.arrayBuffer();
         const interrogatoryType = await detectInterrogatoryType(buffer);
-        const result = interrogatoryType === "form"
-            ? await loadFormInterrogatoryPdfQuestions(buffer)
-            : await loadSpecialInterrogatoryPdfQuestions(buffer);
+        const result =
+            interrogatoryType === "form"
+                ? await loadFormInterrogatoryPdfQuestions(buffer)
+                : await loadSpecialInterrogatoryPdfQuestions(buffer);
 
         // Only check duplicates when the PDF provides a non-empty case number.
         const caseNumber = String(result.metadata.caseNumber || "").trim();
+
         if (caseNumber) {
             const existing = await serverClient.fetch(
                 groq`*[_type == "interrogatory" && caseNumber == $caseNumber][0]{_id}`,
                 { caseNumber }
             );
-            if (existing) return NextResponse.json({ error: "Case already exists" }, { status: 409 });
+
+            if (existing) {
+                return NextResponse.json({ error: "Case already exists" }, { status: 409 });
+            }
         }
 
         const now = new Date().toISOString();
@@ -127,9 +189,15 @@ export async function POST(req: Request, context: { params: Promise<{ clientId: 
             updatedAt: now,
         };
 
-        const interrogatory = await serverClient.create({ _type: "interrogatory", ...payload });
+        const interrogatory = await serverClient.create({
+            _type: "interrogatory",
+            ...payload,
+        });
+
         const baseUrl = process.env.BASE_URL;
-        if (!baseUrl) return NextResponse.json({ error: "BASE_URL is not configured" }, { status: 500 });
+        if (!baseUrl) {
+            return NextResponse.json({ error: "BASE_URL is not configured" }, { status: 500 });
+        }
 
         const clientUrl = `${baseUrl}/interrogatories/${encodeURIComponent(existingClient.clientPortalCode)}`;
         const secureUrl = `${baseUrl}/portal/${encodeURIComponent(existingClient.clientId || existingClient._id)}/interrogatories?token=${encodeURIComponent(existingClient.clientAccessToken)}`;
@@ -137,29 +205,15 @@ export async function POST(req: Request, context: { params: Promise<{ clientId: 
 
         try {
             const sms = await sendSms(existingClient.clientPhone, message);
-            await serverClient.patch(existingClient._id).set({
-                lastCommunicationAt: now,
-                lastOutboundMessageAt: now,
-                communications: [
-                    {
-                        _key: crypto.randomUUID(),
-                        direction: "outbound",
-                        channel: "sms",
-                        type: "interrogatories_link",
-                        message,
-                        status: "sent",
-                        providerMessageId: sms.sid,
-                        sentAt: now,
-                    },
-                ],
-                updatedAt: new Date().toISOString(),
-            }).commit();
+
+            await serverClient
+                .patch(existingClient._id)
+                .set({ lastCommunicationAt: now, lastOutboundMessageAt: now, updatedAt: now })
+                .append("communications", [{ _key: crypto.randomUUID(), direction: "outbound", channel: "sms", type: "interrogatories_link", message, status: "sent", providerMessageId: sms.sid, sentAt: now }])
+                .commit();
         } catch (smsError) {
             console.error("INTERROGATORY SMS ERROR", smsError);
-            return NextResponse.json({
-                error: "Interrogatories were uploaded, but the client text could not be sent.",
-                interrogatoryId: interrogatory._id,
-            }, { status: 502 });
+            return NextResponse.json({ error: "Interrogatories were uploaded, but the client text could not be sent.", interrogatoryId: interrogatory._id }, { status: 502 });;
         }
 
         return NextResponse.json({
@@ -173,6 +227,6 @@ export async function POST(req: Request, context: { params: Promise<{ clientId: 
         });
     } catch (e: unknown) {
         console.error("ADD INTERROGATORIES ERROR", e);
-        return NextResponse.json({ error: e instanceof Error ? e.message : "Unable to add interrogatories" }, { status: 500 });
+        return NextResponse.json({ error: e instanceof Error ? e.message : "Unable to add interrogatories" }, { status: 500 });;
     }
 }

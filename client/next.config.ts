@@ -1,9 +1,7 @@
+
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  turbopack: {
-    root: __dirname // force correct project root
-  },
   serverExternalPackages: ["fluent-ffmpeg", "ffmpeg-static", "pdfjs-dist"],
   images: {
     remotePatterns: [
@@ -12,6 +10,17 @@ const nextConfig: NextConfig = {
         hostname: "cdn.sanity.io",
       },
     ],
+  },
+  webpack: (config, { isServer }) => {
+    if (!isServer) {
+      config.resolve.fallback = {
+        ...config.resolve.fallback,
+        fs: false,
+        path: false,
+        module: false,
+      };
+    }
+    return config;
   },
 };
 
