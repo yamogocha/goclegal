@@ -4,10 +4,7 @@ on:
   schedule:
     - cron: "0 16 * * 1" # Weekly blog → Monday 9:00 AM PST
     - cron: "0 17 * * 1" # Weekly ad → Monday 10:00 AM PST
-    - cron: "0 15 * * 1" # Weekly Google Ads Adjustments → Monday 8:00 AM PST
     - cron: "0 18 * * 1" # Client reminders → Monday 11:00 AM PST
-    - cron: "0 16 */2 * *" # Google Ads Optimization → Every 2 days @ 9:00 AM PST
-    - cron: "0 10 * * *" # Daily Google Ads Budget Control at 10 UTC
   workflow_dispatch:
     inputs:
       job:
@@ -19,10 +16,6 @@ on:
           - all
           - blog
           - ad
-          - setup
-          - optimize
-          - adjust
-          - budget
           - reminders
   repository_dispatch:
     types:
@@ -186,40 +179,12 @@ jobs:
           echo "[CRON] Running weekly ad"
           npx tsx scripts/weeklyAd.ts
 
-      - name: Weekly Google Ads Adjustments
-        if: github.event.schedule == '0 15 * * 1' || github.event.inputs.job == 'adjust' || github.event.inputs.job == 'all'
-        run: |
-          set -euo pipefail
-          echo "[CRON] Running Google Ads adjustments"
-          npx tsx scripts/googleAds/adjust.ts
-
       - name: Client Communication Reminders
         if: github.event.schedule == '0 18 * * 1' || github.event.inputs.job == 'reminders' || github.event.inputs.job == 'all'
         run: |
           set -euo pipefail
           echo "[CRON] Running client communication reminders"
           npx tsx scripts/reminders.ts
-
-      - name: Google Ads Setup
-        if: github.event.inputs.job == 'setup'
-        run: |
-          set -euo pipefail
-          echo "[CRON] Running Google Ads setup"
-          npx tsx scripts/googleAds/setup.ts
-
-      - name: Google Ads Optimization
-        if: github.event.schedule == '0 16 */2 * *' || github.event.inputs.job == 'optimize' || github.event.inputs.job == 'all'
-        run: |
-          set -euo pipefail
-          echo "[CRON] Running Google Ads optimization"
-          npx tsx scripts/googleAds/optimize.ts
-
-      - name: Google Ads Budget Control
-        if: github.event.schedule == '0 10 * * *' || github.event.inputs.job == 'budget' || github.event.inputs.job == 'all'
-        run: |
-          set -euo pipefail
-          echo "[CRON] Running Google Ads budget control"
-          npx tsx scripts/googleAds/budget.ts
 
       - name: Workflow completed
         if: success()
