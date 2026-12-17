@@ -11,6 +11,8 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
   const [mriUploading, setMriUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mriInputRef = useRef<HTMLInputElement>(null);
+  const [resendingIntake, setResendingIntake] = useState(false);
+  const [resendingInterrogatories, setResendingInterrogatories] = useState(false);
   const router = useRouter();
   async function loadClient() {
     const res = await fetch(`/api/portal/${encodeURIComponent(clientId)}`, { cache: "no-store" });
@@ -144,6 +146,32 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
       input.value = "";
     }
   }
+  async function handleResendIntake() {
+    setResendingIntake(true);
+    try {
+      const res = await fetch(`/api/portal/${encodeURIComponent(clientId)}`, { method: "PATCH" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Unable to resend intake link");
+      alert("Intake link successfully sent to the client.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Unable to resend intake link");
+    } finally {
+      setResendingIntake(false);
+    }
+  }
+  async function handleResendInterrogatories() {
+    setResendingInterrogatories(true);
+    try {
+      const res = await fetch(`/api/portal/${encodeURIComponent(clientId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "interrogatories" }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Unable to resend interrogatories link");
+      alert("Interrogatories link successfully sent to the client.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Unable to resend interrogatories link");
+    } finally {
+      setResendingInterrogatories(false);
+    }
+  }
   if (loading) return <main className="flex min-h-screen items-center justify-center">Loading...</main>;
   if (!clientData?._id) return <main className="p-8">Client not found.</main>;
   const clientName = clientData.clientName || "Unknown Client";
@@ -164,19 +192,39 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
         <div className="mb-8 text-center font-montserrat text-gray-500">{clientData.clientPhone}</div>
         <h2 className="mb-4 font-montserrat font-semibold text-slate-800">Client Tools</h2>
         <div className="grid items-stretch gap-4 md:grid-cols-3">
-          <Link href={`/portal/${encodeURIComponent(clientId)}/signUp`} className="flex h-full flex-col justify-center rounded-lg border p-5 transition hover:bg-gray-50">
-            <div className="text-2xl font-bold text-[#00305b]">Client Sign-Up</div>
-            <div className="mt-1 font-montserrat text-gray-500">Client intake portal.</div>
-          </Link>
+          <div className="flex h-full items-center justify-between gap-4 rounded-lg border p-5 transition hover:bg-gray-50">
+            <Link href={`/portal/${encodeURIComponent(clientId)}/signUp`} className="flex min-w-0 flex-1 flex-col justify-center">
+              <div className="text-2xl font-bold text-[#00305b]">Client Sign-Up</div>
+              <div className="mt-1 font-montserrat text-gray-500">Client intake portal.</div>
+            </Link>
+            <button
+              type="button"
+              onClick={handleResendIntake}
+              disabled={resendingIntake}
+              className="shrink-0 cursor-pointer rounded-md bg-[#00305b] px-4 py-2.5 font-montserrat text-sm font-semibold text-white transition hover:bg-[#004c8f] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {resendingIntake ? "Sending..." : "Resend"}
+            </button>
+          </div>
           <Link href={`/portal/${encodeURIComponent(clientId)}/notices`} className="flex h-full flex-col justify-center rounded-lg border p-5 transition hover:bg-gray-50">
             <div className="text-2xl font-bold text-[#00305b]">Notices</div>
             <div className="mt-1 font-montserrat text-gray-500">Generate and download client notices.</div>
           </Link>
           {hasInterrogatories ? (
-            <Link href={interrogatoryHref} className="flex h-full flex-col justify-center rounded-lg border p-5 transition hover:bg-gray-50">
-              <div className="text-2xl font-bold text-[#00305b]">Interrogatories</div>
-              <div className="mt-1 font-montserrat text-gray-500">Review and manage responses.</div>
-            </Link>
+            <div className="flex h-full items-center justify-between gap-4 rounded-lg border p-5 transition hover:bg-gray-50">
+              <Link href={interrogatoryHref} className="flex min-w-0 flex-1 flex-col justify-center">
+                <div className="text-2xl font-bold text-[#00305b]">Interrogatories</div>
+                <div className="mt-1 font-montserrat text-gray-500">Review and manage responses.</div>
+              </Link>
+              <button
+                type="button"
+                onClick={handleResendInterrogatories}
+                disabled={resendingInterrogatories}
+                className="shrink-0 cursor-pointer rounded-md bg-[#00305b] px-4 py-2.5 font-montserrat text-sm font-semibold text-white transition hover:bg-[#004c8f] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {resendingInterrogatories ? "Sending..." : "Resend"}
+              </button>
+            </div>
           ) : (
             <div className="flex h-full items-center justify-between gap-4 rounded-lg border bg-gray-50 p-5">
               <div>

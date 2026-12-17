@@ -1,49 +1,65 @@
 import { NextRequest, NextResponse } from "next/server";
 import { groq } from "next-sanity";
-import { client } from "@/sanity/client";
 import { serverClient } from "@/sanity/serverClient";
 import { getClientAccess } from "@/lib/oauth";
-const scalarFields = ["clientName", "clientPhone", "clientDob", "clientEmail", "clientSsnLast4", "clientPronoun", "clientVehicle", "clientAutoInsurance", "clientPolicyNumber", "clientClaimNumber", "clientHealthInsurance", "clientHealthInsuranceMemberNumber", "injuries", "medicalCare", "medicalProvider", "collisionLocation", "collisionDate", "collisionTime", "collisionDescription", "policeDepartment", "policeReportNumber", "defendantVehicle", "defendantName", "defendantInsurance", "defendantAdjuster", "defendantPolicyNumber", "defendantClaimNumber", "defendantCdl", "defendantDob", "defendantEmail", "defendantAddress", "defendantInsuranceEmail", "defendantInsuranceAddress", "uberReferenceNumber", "caseNumber"] as const;
+const scalarFields = ["clientName", "clientPhone", "clientDob", "clientEmail", "clientSsnLast4", "clientPronoun", "clientVehicle", "clientAutoInsurance", "clientPolicyNumber", "clientClaimNumber", "clientHealthInsurance", "clientHealthInsuranceMemberNumber", "injuries", "medicalCare", "medicalProvider", "collisionLocation", "collisionDate", "collisionTime", "collisionDescription", "policeDepartment", "policeReportNumber", "defendantVehicle", "defendantName", "defendantInsurance", "defendantAdjuster", "defendantPolicyNumber", "defendantClaimNumber", "defendantCdl", "defendantDob", "defendantEmail", "defendantAddress", "defendantInsuranceEmail", "defendantInsuranceAddress", "defendantAttorney", "defendantAttorneyAddress", "defendantAttorneyEmail", "uberReferenceNumber", "caseNumber"] as const;
 const arrayFileFields = ["driverLicense", "healthInsuranceCards", "medicalRecords", "vehicleDamagePhotos"] as const;
 const fileFields = [...arrayFileFields, "declarationPage"] as const;
 const getRecord = async (clientId: string) => serverClient.fetch(groq`*[_type=="clientType" && (_id==$clientId || clientId==$clientId)][0]{_id,driverLicense,healthInsuranceCards,medicalRecords,vehicleDamagePhotos,declarationPage}`, { clientId }, { cache: "no-store" });
 async function authorize(clientId: string, token?: string) { return getClientAccess(clientId, token); }
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ clientId: string }> }) {
     try {
         const { clientId } = await params, token = req.nextUrl.searchParams.get("token") || undefined, access = await authorize(clientId, token);
         if (!access) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        const record = await client.fetch(groq`*[_type=="clientType" && (_id==$clientId || clientId==$clientId)][0]{clientName,clientPhone,clientDob,clientEmail,clientSsnLast4,clientPronoun,clientVehicle,clientAutoInsurance,clientPolicyNumber,clientClaimNumber,clientHealthInsurance,clientHealthInsuranceMemberNumber,injuries,medicalCare,medicalProvider,collisionLocation,collisionDate,collisionTime,collisionDescription,policeDepartment,policeReportNumber,defendantVehicle,defendantName,defendantInsurance,defendantAdjuster,defendantPolicyNumber,defendantClaimNumber,defendantCdl,defendantDob,defendantEmail,defendantAddress,defendantInsuranceEmail,defendantInsuranceAddress,uberReferenceNumber,caseNumber,intakeStatus,"driverLicense":driverLicense[]{asset->{_id,url,originalFilename,filename}},"healthInsuranceCards":healthInsuranceCards[]{asset->{_id,url,originalFilename,filename}},"medicalRecords":medicalRecords[]{asset->{_id,url,originalFilename,filename}},"vehicleDamagePhotos":vehicleDamagePhotos[]{asset->{_id,url,originalFilename,filename}},"declarationPage":declarationPage{asset->{_id,url,originalFilename,filename}}}`, { clientId }, { cache: "no-store" });
+        const record = await serverClient.fetch(groq`*[_type=="clientType" && (_id==$clientId || clientId==$clientId)][0]{
+        clientName,clientPhone,clientDob,clientEmail,clientSsnLast4,clientPronoun,clientVehicle,clientAutoInsurance,clientPolicyNumber,clientClaimNumber,clientHealthInsurance,clientHealthInsuranceMemberNumber,
+        "injuries":coalesce(medicalRecords->injuries,injuries,""),
+        "medicalCare":coalesce(medicalRecords->medicalCare,medicalCare,""),
+        "medicalProvider":coalesce(medicalRecords->medicalProvider,medicalProvider,""),
+        collisionLocation,collisionDate,collisionTime,collisionDescription,policeDepartment,policeReportNumber,defendantVehicle,defendantName,defendantInsurance,defendantAdjuster,defendantPolicyNumber,defendantClaimNumber,defendantCdl,defendantDob,defendantEmail,defendantAddress,defendantInsuranceEmail,defendantInsuranceAddress,defendantAttorney,defendantAttorneyAddress,defendantAttorneyEmail,uberReferenceNumber,caseNumber,intakeStatus,
+        "driverLicense":driverLicense[]{asset->{_id,url,originalFilename,filename}},
+        "healthInsuranceCards":healthInsuranceCards[]{asset->{_id,url,originalFilename,filename}},
+        "medicalRecords":medicalRecords->{_id,"files":medicalRecordFiles[]{asset->{_id,url,originalFilename,filename}}},
+        "vehicleDamagePhotos":vehicleDamagePhotos[]{asset->{_id,url,originalFilename,filename}},
+        "declarationPage":declarationPage{asset->{_id,url,originalFilename,filename}}
+      }`, { clientId }, { perspective: "published", cache: "no-store" });
         if (!record) return NextResponse.json({ error: "Client not found" }, { status: 404 });
         return NextResponse.json({ mode: access.mode, client: record });
-    } catch (error) { console.error("LOAD SIGNUP ERROR", error); return NextResponse.json({ error: "Unable to load intake" }, { status: 500 }); }
+    } catch (error) {
+        console.error("LOAD SIGNUP ERROR", error);
+        return NextResponse.json({ error: "Unable to load intake" }, { status: 500 });
+    }
 }
+
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ clientId: string }> }) {
     try {
         const { clientId } = await params, token = req.nextUrl.searchParams.get("token") || undefined, access = await authorize(clientId, token);
         if (!access) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        const existing = await serverClient.fetch(groq`*[_type=="clientType" && (_id==$clientId || clientId==$clientId)][0]{_id,medicalRecords->{_id}}`, { clientId }, { cache: "no-store" });
+        const existing = await serverClient.fetch(groq`*[_type=="clientType" && (_id==$clientId || clientId==$clientId)][0]{_id,medicalRecords->{_id}}`, { clientId });
         if (!existing?._id) return NextResponse.json({ error: "Client not found" }, { status: 404 });
-        const data = await req.json();
-        if (!data || typeof data !== "object" || Array.isArray(data)) return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
-        const input = data as Record<string, unknown>, clientPatch: Record<string, unknown> = {}, medicalPatch: Record<string, unknown> = {};
-        for (const field of scalarFields) if (field in input) (["injuries", "medicalCare", "medicalProvider"].includes(field) ? medicalPatch : clientPatch)[field] = typeof input[field] === "string" ? input[field] : "";
+        const input = await req.json();
+        if (!input || typeof input !== "object" || Array.isArray(input)) return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+        const clientPatch: Record<string, unknown> = {}, medicalPatch: Record<string, unknown> = {};
+        for (const field of scalarFields) if (Object.hasOwn(input, field)) (["injuries", "medicalCare", "medicalProvider"].includes(field) ? medicalPatch : clientPatch)[field] = typeof input[field] === "string" ? input[field] : "";
         const now = new Date().toISOString();
         if (Object.keys(clientPatch).length) await serverClient.patch(existing._id).set({ ...clientPatch, updatedAt: now }).commit();
         if (Object.keys(medicalPatch).length) {
-            let medicalRecordsId = existing.medicalRecords?._id;
-            if (!medicalRecordsId) {
-                const doc = await serverClient.create({ _type: "medicalRecordsType", client: { _type: "reference", _ref: existing._id }, createdAt: now });
-                medicalRecordsId = doc._id;
-                await serverClient.patch(existing._id).set({ medicalRecords: { _type: "reference", _ref: medicalRecordsId } }).commit();
+            let medicalId = existing.medicalRecords?._id;
+            if (!medicalId) {
+                const doc = await serverClient.create({ _type: "medicalRecordsType", client: { _type: "reference", _ref: existing._id }, createdAt: now, updatedAt: now });
+                medicalId = doc._id;
+                await serverClient.patch(existing._id).set({ medicalRecords: { _type: "reference", _ref: medicalId } }).commit();
             }
-            await serverClient.patch(medicalRecordsId).set({ ...medicalPatch, updatedAt: now }).commit();
+            await serverClient.patch(medicalId).set({ ...medicalPatch, updatedAt: now }).commit();
         }
-        return NextResponse.json({ success: true });
+        return NextResponse.json({ success: true, savedAt: now });
     } catch (error) {
         console.error("AUTOSAVE SIGNUP ERROR", error);
-        return NextResponse.json({ error: "Unable to autosave intake" }, { status: 500 });
+        return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to autosave intake" }, { status: 500 });
     }
 }
+
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ clientId: string }> }) {
     try {

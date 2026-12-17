@@ -204,7 +204,7 @@ export default function ClientSignupPage({ params, searchParams }: { params: Pro
         });
         const data = await res.json();
         if (res.status === 401) {
-          window.location.href = `/api/auth/signin?callbackUrl=${encodeURIComponent(window.location.href)}`;
+          router.push(`/api/auth/signin?callbackUrl=${encodeURIComponent(window.location.pathname + window.location.search)}`);
           return;
         }
         if (!res.ok) throw new Error(data.error || "Unable to load intake");
@@ -271,7 +271,8 @@ export default function ClientSignupPage({ params, searchParams }: { params: Pro
         });
 
         if (res.status === 401) {
-          window.location.href = `/api/auth/signin?callbackUrl=${encodeURIComponent(window.location.href)}`;
+          router.push(`/api/auth/signin?callbackUrl=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+          return;
         }
       } catch (error) {
         console.error("AUTOSAVE ERROR", error);

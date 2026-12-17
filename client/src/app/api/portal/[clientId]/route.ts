@@ -230,3 +230,45 @@ export async function POST(
         return NextResponse.json({ error: e instanceof Error ? e.message : "Unable to add interrogatories" }, { status: 500 });;
     }
 }
+
+export async function PATCH(req: NextRequest, context: { params: Promise<{ clientId: string }> }) {
+    try {
+        const { clientId } = await context.params;
+        const decodedClientId = decodeURIComponent(clientId);
+        const { type = "intake" } = await req.json().catch(() => ({}));
+        if (!["intake", "interrogatories"].includes(type)) return NextResponse.json({ error: "Invalid link type" }, { status: 400 });
+        const client = await serverClient.fetch(groq`*[_type == "clientType" && (_id == $clientId || clientId == $clientId)][0]{_id,clientId,clientName,clientPhone,clientAccessToken,portalShortCode}`, { clientId: decodedClientId });
+        if (!client) return NextResponse.json({ error: "Client not found" }, { status: 404 });
+        if (!client.clientPhone) return NextResponse.json({ error: "Client phone number is missing" }, { status: 400 });
+        if (!client.clientAccessToken) return NextResponse.json({ error: "Client access token is missing" }, { status: 400 });
+        let shortCode = client.portalShortCode;
+        if (!shortCode) {
+            do {
+                shortCode = crypto.randomBytes(6).toString("base64url");
+            } while (await serverClient.fetch(
+                `*[_type == "clientType" && portalShortCode == $code][0]._id`,
+                { code: shortCode }
+            ));
+            await serverClient.patch(client._id).set({ portalShortCode: shortCode }).commit();
+        }
+        const baseUrl = (process.env.BASE_URL || "https://www.goclegal.com").replace(/\/$/, "");
+        const shortUrl = `${baseUrl}/redirect/${shortCode}?type=${type === "interrogatories" ? "interrogatories" : "intake"}`;
+        const message = type === "interrogatories"
+            ? `Hi ${client.clientName}, this is GOC Legal. Please complete your interrogatories using this secure link: ${shortUrl}`
+            : `Hi ${client.clientName}, this is GOC Legal. Please complete your client intake using this secure link: ${shortUrl}`;
+        const now = new Date().toISOString();
+        try {
+            const sms = await sendSms(client.clientPhone, message);
+            await serverClient.patch(client._id).set({ lastCommunicationAt: now, lastOutboundMessageAt: now, updatedAt: now }).append("communications", [{ _key: crypto.randomUUID(), direction: "outbound", channel: "sms", type: type === "interrogatories" ? "interrogatories_link" : "intake_link", message, status: "sent", providerMessageId: sms.sid, sentAt: now }]).commit();
+        } catch (error) {
+            console.error("RESEND SMS ERROR", error);
+            return NextResponse.json({ error: `Unable to send ${type} link` }, { status: 502 });
+        }
+        return NextResponse.json({ success: true, messageSent: true });
+    } catch (error) {
+        console.error("RESEND LINK ERROR", error);
+        return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to resend link" }, { status: 500 });
+    }
+}
+
+
