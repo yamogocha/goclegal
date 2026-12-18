@@ -141,7 +141,7 @@ async function createHeyGenVideo({
     body: JSON.stringify({
       type: "avatar", avatar_id: process.env.HEYGEN_AVATAR_ID!, voice_id: process.env.HEYGEN_VOICE_ID!,
       script, title: `${date} ${adId}`, resolution: "1080p", aspect_ratio: "9:16", fit: "cover", output_format: "mp4",
-      engine: { type: "avatar_v" }, voice_settings: { speed: 1 },
+      engine: { type: "heygen-avatar-6" }, voice_settings: { speed: 1 },
       callback_url: `${process.env.BASE_URL}/api/webhooks/heygen`, callback_id: adId,
     })
   });
