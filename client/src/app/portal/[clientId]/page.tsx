@@ -298,7 +298,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
               disabled={sendingReview}
               className="shrink-0 cursor-pointer rounded-md bg-[#00305b] px-4 py-2.5 font-montserrat text-sm font-semibold text-white transition hover:bg-[#004c8f] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {sendingReview ? "Sending..." : "Send SMS"}
+              {sendingReview ? "Sending..." : "Send"}
             </button>
           </div>
         </div>
