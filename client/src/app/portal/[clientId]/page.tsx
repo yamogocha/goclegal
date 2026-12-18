@@ -13,6 +13,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
   const mriInputRef = useRef<HTMLInputElement>(null);
   const [resendingIntake, setResendingIntake] = useState(false);
   const [resendingInterrogatories, setResendingInterrogatories] = useState(false);
+  const [sendingReview, setSendingReview] = useState(false);
   const router = useRouter();
   async function loadClient() {
     const res = await fetch(`/api/portal/${encodeURIComponent(clientId)}`, { cache: "no-store" });
@@ -172,6 +173,24 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
       setResendingInterrogatories(false);
     }
   }
+  async function handleSendReview() {
+    if (!confirm(`Send a Google review request SMS to ${clientName}?`)) return;
+    setSendingReview(true);
+    try {
+      const res = await fetch(`/api/portal/${encodeURIComponent(clientId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "google_review" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Unable to send review SMS");
+      alert("Google review SMS successfully sent.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Unable to send review SMS");
+    } finally {
+      setSendingReview(false);
+    }
+  }
   if (loading) return <main className="flex min-h-screen items-center justify-center">Loading...</main>;
   if (!clientData?._id) return <main className="p-8">Client not found.</main>;
   const clientName = clientData.clientName || "Unknown Client";
@@ -242,9 +261,6 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
               </button>
             </div>
           )}
-        </div>
-        <h2 className="mb-4 mt-10 font-montserrat font-semibold text-slate-800">Medical Records</h2>
-        <div className="grid items-stretch gap-4 md:grid-cols-3">
           <div className="flex h-full items-center justify-between gap-4 rounded-lg border bg-gray-50 p-5">
             <Link href={medicalRecordsHref} className="flex min-w-0 flex-1 flex-col justify-center">
               <div className="text-2xl font-bold text-[#00305b]">Medical Records</div>
@@ -269,6 +285,20 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
               className="shrink-0 cursor-pointer rounded-md bg-[#00305b] px-4 py-2.5 font-montserrat text-sm font-semibold text-white transition hover:bg-[#004c8f] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {mriUploading ? "Uploading..." : "Upload"}
+            </button>
+          </div>
+          <div className="flex h-full items-center justify-between gap-4 rounded-lg border p-5 transition hover:bg-gray-50">
+            <div className="min-w-0 flex-1">
+              <div className="text-2xl font-bold text-[#00305b]">Google Review</div>
+              <div className="mt-1 font-montserrat text-gray-500">Send the client a Google review request.</div>
+            </div>
+            <button
+              type="button"
+              onClick={handleSendReview}
+              disabled={sendingReview}
+              className="shrink-0 cursor-pointer rounded-md bg-[#00305b] px-4 py-2.5 font-montserrat text-sm font-semibold text-white transition hover:bg-[#004c8f] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {sendingReview ? "Sending..." : "Send SMS"}
             </button>
           </div>
         </div>
