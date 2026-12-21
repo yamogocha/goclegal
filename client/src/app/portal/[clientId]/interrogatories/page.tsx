@@ -4,7 +4,7 @@ import { client } from "@/sanity/client";
 import { groq } from "next-sanity";
 import AdminInterrogatories from "@/app/components/adminInterrogatories";
 import ClientInterrogatories from "@/app/components/clientInterrogatories";
-import { getClientAccess } from "@/lib/oauth";
+import { getClientAccess } from "@/lib/auth";
 
 export default async function InterrogatoriesPage({ params, searchParams }: { params: Promise<{ clientId: string }>; searchParams: Promise<{ token?: string }> }) {
   const { clientId } = await params;

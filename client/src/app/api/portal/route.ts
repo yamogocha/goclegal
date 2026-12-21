@@ -1,4 +1,4 @@
-import { auth } from "@/lib/oauth";
+import { auth } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { groq } from "next-sanity";
 import { client } from "@/sanity/client";

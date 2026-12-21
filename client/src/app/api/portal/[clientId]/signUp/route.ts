@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { groq } from "next-sanity";
 import { serverClient } from "@/sanity/serverClient";
-import { getClientAccess } from "@/lib/oauth";
+import { getClientAccess } from "@/lib/auth";
 const scalarFields = ["clientName", "clientPhone", "clientDob", "clientEmail", "clientSsnLast4", "clientPronoun", "clientVehicle", "clientAutoInsurance", "clientPolicyNumber", "clientClaimNumber", "clientHealthInsurance", "clientHealthInsuranceMemberNumber", "injuries", "medicalCare", "medicalProvider", "collisionLocation", "collisionDate", "collisionTime", "collisionDescription", "policeDepartment", "policeReportNumber", "defendantVehicle", "defendantName", "defendantInsurance", "defendantAdjuster", "defendantPolicyNumber", "defendantClaimNumber", "defendantCdl", "defendantDob", "defendantEmail", "defendantAddress", "defendantInsuranceEmail", "defendantInsuranceAddress", "defendantAttorney", "defendantAttorneyAddress", "defendantAttorneyEmail", "uberReferenceNumber", "caseNumber"] as const;
 const arrayFileFields = ["driverLicense", "healthInsuranceCards", "medicalRecords", "vehicleDamagePhotos"] as const;
 const fileFields = [...arrayFileFields, "declarationPage"] as const;

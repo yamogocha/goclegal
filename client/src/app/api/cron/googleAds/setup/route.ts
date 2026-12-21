@@ -7,7 +7,7 @@ import {
   runWithLogging,
   generateSearchCampaign,
 } from "@/lib/googleAds/setup";
-import { verifyCronAuth } from "@/lib/oauth";
+import { verifyCronAuth } from "@/lib/auth";
 
 
 // // phase-based execution to avoid timeout
@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET() {
-  
+
   return runWithLogging("GOOGLE_ADS_SETUP", async () => {
     return await createSearchCampaign({ dryRun: false });
   });

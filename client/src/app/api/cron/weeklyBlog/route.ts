@@ -1,5 +1,5 @@
 // client/src/app/api/cron/weeklyBlog/route.ts
-import { verifyCronAuth } from "@/lib/oauth";
+import { verifyCronAuth } from "@/lib/auth";
 import { generateWeeklyBlog } from "@/lib/weeklyBlog";
 
 export const runtime = "nodejs";

@@ -3,7 +3,7 @@ import fs from "fs";
 import { z } from "zod";
 import { getOpenAI, weeklyAdCaptionPrompt, weeklyVideoPrompt } from "./openai";
 import { toFile } from "openai";
-import { getGoogleAccessToken } from "./oauth";
+import { getGoogleAccessToken } from "./auth";
 import { client } from "@/sanity/client";
 import { getErrorMessage, notifySlackError, notifySlackResult } from "./error";
 import { serverClient } from "@/sanity/serverClient";

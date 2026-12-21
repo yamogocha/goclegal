@@ -1,5 +1,5 @@
 import { getErrorMessage } from "@/lib/error";
-import { verifyCronAuth } from "@/lib/oauth";
+import { verifyCronAuth } from "@/lib/auth";
 import { generateWeeklyAd } from "@/lib/weeklyAd";
 import { NextResponse } from "next/server";
 import fs from "node:fs/promises";

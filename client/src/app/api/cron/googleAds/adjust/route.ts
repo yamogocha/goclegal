@@ -4,7 +4,7 @@ import {
   weeklyAdjustments,
 } from "@/lib/googleAds/adjust";
 
-import { verifyCronAuth } from "@/lib/oauth";
+import { verifyCronAuth } from "@/lib/auth";
 
 export const runtime = "nodejs";
 

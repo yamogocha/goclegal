@@ -4,7 +4,7 @@ import {
   runCoreOptimization,
 } from "@/lib/googleAds/optimize";
 
-import { verifyCronAuth } from "@/lib/oauth";
+import { verifyCronAuth } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
