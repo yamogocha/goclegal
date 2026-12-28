@@ -1,8 +1,42 @@
 // src/lib/openai.ts
-import OpenAI from "openai";
+import PlainOpenAI from "openai";
+import { OpenAI } from "@posthog/ai/openai";
+import { PostHog } from "posthog-node";
 import type { ReusableStoryAsset } from "./videoAd";
 
 let client: OpenAI | null = null;
+
+const posthogToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
+if (!posthogToken && process.env.NODE_ENV !== "production") {
+  console.warn("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN is configured");
+}
+
+// Jobs run in short-lived handlers/scripts, so send immediately and keep PostHog failures from stalling them.
+const posthog = posthogToken
+  ? new PostHog(posthogToken, {
+    host: process.env.NEXT_PUBLIC_POSTHOG_HOST,
+    flushAt: 1,
+    flushInterval: 0,
+    requestTimeout: 2000,
+    fetchRetryCount: 0,
+    privacyMode: false,
+  })
+  : null;
+
+// Flush queued AI events at the end of a job; never throws and waits at most the request timeout.
+export async function flushPostHog() {
+  await posthog?.flush().catch(() => { });
+}
+
+// Call once per job run and spread the result into every OpenAI call of that run, so they share one session and trace.
+// Anonymous on purpose: these jobs have no user. Empty when PostHog is not configured, so no extra params reach OpenAI.
+export function aiRun(job: string) {
+  if (!posthog) return {};
+  return {
+    posthogTraceId: crypto.randomUUID(),
+    posthogProperties: { $ai_session_id: `${job}-${crypto.randomUUID()}`, job },
+  };
+}
 
 export function getOpenAI() {
   if (client) return client;
@@ -13,7 +47,8 @@ export function getOpenAI() {
     throw new Error("Missing OPENAI_API_KEY");
   }
 
-  client = new OpenAI({ apiKey });
+  // Without a PostHog token, fall back to the plain SDK client (aiRun() adds no PostHog params in that case).
+  client = posthog ? new OpenAI({ apiKey, posthog }) : (new PlainOpenAI({ apiKey }) as unknown as OpenAI);
 
   return client;
 }

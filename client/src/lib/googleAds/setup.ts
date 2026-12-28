@@ -1,6 +1,6 @@
 // strict generation only: enforce tighter headline length to avoid overflow at source
 import { z, ZodError } from "zod";
-import { getOpenAI, GOC_LEGAL_BRAND_CONTEXT } from "@/lib/openai";
+import { aiRun, flushPostHog, getOpenAI, GOC_LEGAL_BRAND_CONTEXT } from "@/lib/openai";
 import { getCustomer } from "./index";
 import { NextResponse } from "next/server";
 
@@ -204,7 +204,9 @@ IMPORTANT:
     text: {
       format: { type: "json_schema", name: "campaign", schema: jsonSchema },
     },
+    ...aiRun("google-ads-setup"),
   });
+  await flushPostHog();
 
   if (!res.output_parsed) {
     throw new Error("generation failed");

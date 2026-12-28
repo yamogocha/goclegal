@@ -44,6 +44,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const allowedEmails = ["greg@goclegal.com", "angel@goclegal.com", "angeltamyamen@gmail.com", "oconnell.gregory@gmail.com"];
       return allowedEmails.includes(profile?.email || "");
     },
+    // Expose the stable provider account id (JWT `sub`) to the session; it is withheld by default.
+    async session({ session, token }) {
+      if (session.user && token.sub) session.user.id = token.sub;
+      return session;
+    },
   },
 });
 

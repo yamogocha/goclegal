@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { signIn, useSession } from "next-auth/react";
+import posthog from "posthog-js";
 
 type SearchResult = {
   clientId: string;
@@ -144,6 +145,8 @@ export default function AdminPage() {
 
         throw new Error(errorMessage);
       }
+
+      posthog.capture("client_created", { source: isAdmin ? "admin" : "public_sms_consent_form" });
 
       resetNewClientForm();
 

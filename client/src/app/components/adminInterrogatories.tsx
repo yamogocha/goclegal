@@ -3,6 +3,7 @@
 import { OBJECTIONS } from "@/lib/tempates";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import posthog from "posthog-js";
 
 type Interrogatory = {
   _key?: string;
@@ -123,6 +124,7 @@ export default function AdminInterrogatories({ clientId }: { clientId: string })
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      posthog.capture("interrogatories_docx_downloaded", { total_questions: latestInterrogatoriesRef.current.length });
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Download failed");
     } finally {
@@ -307,6 +309,7 @@ export default function AdminInterrogatories({ clientId }: { clientId: string })
               <button
                 onClick={async () => {
                   await flushPendingSave();
+                  posthog.capture("interrogatories_saved_for_later", { respondent: "admin", completed_questions: completedCount, total_questions: interrogatories.length });
                   setShowContinueLaterModal(true);
                 }}
                 className="text-[#00305b] font-medium underline cursor-pointer"

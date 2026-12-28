@@ -1,7 +1,7 @@
 import path from "path";
 import fs from "fs";
 import { z } from "zod";
-import { getOpenAI, weeklyAdCaptionPrompt, weeklyVideoPrompt } from "./openai";
+import { aiRun, flushPostHog, getOpenAI, weeklyAdCaptionPrompt, weeklyVideoPrompt } from "./openai";
 import { toFile } from "openai";
 import { getGoogleAccessToken } from "./auth";
 import { client } from "@/sanity/client";
@@ -29,11 +29,12 @@ function getWeekOfMonth(date: Date = new Date()): 1 | 2 | 3 | 4 {
   return Math.min(week, 4) as 1 | 2 | 3 | 4;
 }
 
-async function generateScript(params: { title: string; headline: string }): Promise<Script> {
+async function generateScript(params: { title: string; headline: string }, ai: ReturnType<typeof aiRun>): Promise<Script> {
   try {
     const prompt = weeklyVideoPrompt(params);
 
-    const resp = await openai.responses.create({ model: "gpt-5", input: prompt });
+    const resp = await openai.responses.create({ model: "gpt-5", input: prompt, ...ai });
+    await flushPostHog();
     const text = resp.output_text?.trim();
     if (!text) {
       throw new Error("OpenAI returned empty video script response.");
@@ -54,11 +55,12 @@ async function generateScript(params: { title: string; headline: string }): Prom
   }
 }
 
-async function generateCaption(params: { title: string; headline: string }): Promise<Creative> {
+async function generateCaption(params: { title: string; headline: string }, ai: ReturnType<typeof aiRun>): Promise<Creative> {
   try {
     const prompt = weeklyAdCaptionPrompt(params);
 
-    const resp = await openai.responses.create({ model: "gpt-5", input: prompt });
+    const resp = await openai.responses.create({ model: "gpt-5", input: prompt, ...ai });
+    await flushPostHog();
     const text = resp.output_text?.trim();
     if (!text) {
       throw new Error("OpenAI returned empty caption response.");
@@ -613,8 +615,9 @@ export async function generateWeeklyAd({ dryRun = false }: { dryRun?: boolean } 
     }
 
     // New weekly ad: generate script, caption, static image, and publish static posts immediately.
-    const { script } = await generateScript({ title, headline });
-    const { caption, hashtags } = await generateCaption({ title, headline });
+    const ai = aiRun("weekly-ad");
+    const { script } = await generateScript({ title, headline }, ai);
+    const { caption, hashtags } = await generateCaption({ title, headline }, ai);
     const imageBuffer = await generateImage({ caption, weekNumber: getWeekOfMonth() });
     const imageAsset = await saveStaticAdToSanity(imageBuffer, `${slug}.png`);
 

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { use, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
+import posthog from "posthog-js";
 export default function ClientProfilePage({ params }: { params: Promise<{ clientId: string }> }) {
   const resolved = use(params);
   const clientId = decodeURIComponent(resolved.clientId);
@@ -44,6 +45,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
       const res = await fetch(`/api/portal/${encodeURIComponent(clientId)}`, { method: "POST", body: formData });
       const data = await res.json();
       if (res.ok && data.redirectTo) {
+        posthog.capture("interrogatories_uploaded");
         router.replace(data.redirectTo);
         return;
       }
@@ -123,6 +125,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
         uploadedCount += batches[i].length;
       }
 
+      posthog.capture("mri_study_uploaded", { file_count: uploadedCount, batch_count: batches.length });
       await loadClient();
       alert(`Successfully uploaded ${uploadedCount} DICOM images in one MRI study.`);
     } catch (error) {
@@ -153,6 +156,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
       const res = await fetch(`/api/portal/${encodeURIComponent(clientId)}`, { method: "PATCH" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Unable to resend intake link");
+      posthog.capture("intake_link_resent");
       alert("Intake link successfully sent to the client.");
     } catch (error) {
       alert(error instanceof Error ? error.message : "Unable to resend intake link");
@@ -166,6 +170,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
       const res = await fetch(`/api/portal/${encodeURIComponent(clientId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "interrogatories" }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Unable to resend interrogatories link");
+      posthog.capture("interrogatories_link_resent");
       alert("Interrogatories link successfully sent to the client.");
     } catch (error) {
       alert(error instanceof Error ? error.message : "Unable to resend interrogatories link");
@@ -184,6 +189,7 @@ export default function ClientProfilePage({ params }: { params: Promise<{ client
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Unable to send review SMS");
+      posthog.capture("review_request_sent");
       alert("Google review SMS successfully sent.");
     } catch (error) {
       alert(error instanceof Error ? error.message : "Unable to send review SMS");
