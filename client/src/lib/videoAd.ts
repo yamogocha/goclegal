@@ -3,7 +3,7 @@ import { client } from "@/sanity/client";
 import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import { getOpenAI, storyboardFromLibraryPrompt } from "./openai";
+import { aiRun, flushPostHog, getOpenAI, storyboardFromLibraryPrompt } from "./openai";
 import { serverClient } from "@/sanity/serverClient";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -136,7 +136,9 @@ export async function generateStoryboard(script: string, avatarDuration: number)
         model: "gpt-5",
         input: storyboardFromLibraryPrompt(script, avatarDuration, assetsByCategory),
         text: { format: { type: "json_schema", name: "storyboard", strict: true, schema: StoryboardSchema } },
+        ...aiRun("weekly-ad-storyboard"),
     });
+    await flushPostHog();
     const { beats } = JSON.parse(response.output_text) as { beats: Omit<StoryboardBeat, "duration">[] };
     if (beats.length !== 8) throw new Error(`Expected exactly 8 storyboard beats, received ${beats.length}.`);
     validateStoryboardCoverage(script, beats);

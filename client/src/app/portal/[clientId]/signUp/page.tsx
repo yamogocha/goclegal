@@ -4,6 +4,7 @@ import Link from "next/link";
 import { use, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import posthog from "posthog-js";
 
 type UploadedFile = { url: string; name: string; assetId: string };
 
@@ -616,6 +617,13 @@ export default function ClientSignupPage({ params, searchParams }: { params: Pro
       if (!response.ok) {
         throw new Error(data.error || "Unable to submit intake");
       }
+
+      posthog.capture("intake_submitted", {
+        mode,
+        has_declaration_page: !!form.declarationPage || uploadedFiles.declarationPage.length > 0,
+        health_insurance_card_count: healthInsuranceFiles.length,
+        new_file_count: [form.driverLicense, form.healthInsuranceCards, form.medicalRecords, form.vehicleDamagePhotos].reduce((sum, files) => sum + (Array.isArray(files) ? files.length : 0), 0) + (form.declarationPage ? 1 : 0),
+      });
 
       setBanner({
         type: "success",

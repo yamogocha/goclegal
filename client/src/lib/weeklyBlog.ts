@@ -1,5 +1,6 @@
 import { extractImageBase64, Block, toPortatbleTextBlock, slugify, getRecentPosts } from "@/lib/blog";
-import { imageRespInput, getOpenAI, postRespInput, postRespInstructions, weeklyPostSchema } from "@/lib/openai";
+import { aiRun, flushPostHog, imageRespInput, getOpenAI, postRespInput, postRespInstructions, weeklyPostSchema } from "@/lib/openai";
+import { logError, logInfo, flushPostHogLogs } from "@/lib/posthogLogs";
 import { serverClient } from "@/sanity/serverClient";
 import { NextResponse } from "next/server";
 
@@ -14,6 +15,8 @@ type GeneratedBlog = {
 };
 
 export async function generateWeeklyBlog() {
+    const ai = aiRun("weekly-blog");
+    logInfo("weekly blog generation started", { job: "weekly-blog" })
     try {
         const recentTopics = await getRecentPosts(12)
         const recentTopicHints = recentTopics.map(({ title, slug }) => ({ title, slug }))
@@ -21,7 +24,8 @@ export async function generateWeeklyBlog() {
             model: "gpt-5", tools: [{ type: "web_search" }],
             instructions: postRespInstructions(recentTopicHints),
             text: { format: { type: "json_schema", name: "weekly_blog", schema: weeklyPostSchema } },
-            input: postRespInput
+            input: postRespInput,
+            ...ai
         });
 
         const generated: GeneratedBlog = JSON.parse(blogResp.output_text)
@@ -39,7 +43,8 @@ export async function generateWeeklyBlog() {
                 output_format: "jpeg"
             }],
             tool_choice: { type: "image_generation" },
-            input: imageRespInput(generated.title)
+            input: imageRespInput(generated.title),
+            ...ai
         });
         const imageBase64 = extractImageBase64(imageResp)
         const imageBuffer = Buffer.from(imageBase64, "base64")
@@ -59,6 +64,7 @@ export async function generateWeeklyBlog() {
         }
 
         const weeklyBlog = await serverClient.create(doc)
+        logInfo("weekly blog post created", { job: "weekly-blog", slug })
         return NextResponse.json({
             ok: true,
             id: weeklyBlog._id,
@@ -67,9 +73,13 @@ export async function generateWeeklyBlog() {
         })
 
     } catch (err: any) {
+        logError("weekly blog generation failed", { job: "weekly-blog", error: String(err?.message ?? err).slice(0, 200) })
         return NextResponse.json(
             { ok: false, error: err.message },
             { status: 500 }
         )
+    } finally {
+        await flushPostHog()
+        await flushPostHogLogs()
     }
 }

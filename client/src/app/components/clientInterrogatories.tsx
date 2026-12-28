@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import posthog from "posthog-js";
 
 type Interrogatory = {
   _key?: string;
@@ -178,6 +179,9 @@ export default function ClientInterrogatories({ clientId }: { clientId: string }
                     setCurrentPage(currentPage + 1);
                     return;
                   }
+                  if (unanswered === 0) {
+                    posthog.capture("interrogatories_completed", { total_questions: interrogatories.length });
+                  }
                   if (unanswered > 0) {
                     const next = findNextUnanswered(currentPage);
                     if (next >= 0) setCurrentPage(next);
@@ -193,6 +197,7 @@ export default function ClientInterrogatories({ clientId }: { clientId: string }
               <button
                 onClick={async () => {
                   await flushPendingSave();
+                  posthog.capture("interrogatories_saved_for_later", { respondent: "client", completed_questions: completed, total_questions: interrogatories.length });
                   setShowContinueLaterModal(true);
                 }}
                 className="text-[#00305b] font-medium underline cursor-pointer"
