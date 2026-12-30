@@ -13,6 +13,8 @@ let lastReportAt = 0;
 
 export async function reportClientError(error: unknown, context: ErrorContext = {}) {
     const err = error instanceof Error ? error : new Error(String(error));
+    if (shouldIgnoreError(err)) return;
+
     const signature = `${err.name}:${err.message}:${context.area}:${context.action}`;
     if (signature === lastReport && Date.now() - lastReportAt < 5000) return;
     lastReport = signature;
@@ -42,4 +44,9 @@ export async function reportClientError(error: unknown, context: ErrorContext = 
     } catch (reportError) {
         console.error("[CLIENT ERROR REPORTING FAILED]", reportError);
     }
+}
+
+function shouldIgnoreError(error: Error) {
+    return error.name === "ResizeObserverError" ||
+        /ResizeObserver loop/i.test(error.message);
 }
