@@ -4,6 +4,8 @@ import Link from "next/link";
 import { use, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import posthog from "posthog-js";
+import { reportClientError } from "@/lib/clientError";
 
 type UploadedFile = { url: string; name: string; assetId: string };
 
@@ -244,6 +246,7 @@ export default function ClientSignupPage({ params, searchParams }: { params: Pro
         loadedRef.current = true;
       } catch (error) {
         console.error("LOAD SIGNUP ERROR", error);
+        void reportClientError(error, { area: "intake", action: "load" });
         router.push(`/api/auth/signin?callbackUrl=${encodeURIComponent(window.location.href)}`);
       } finally {
         setLoading(false);
@@ -269,6 +272,10 @@ export default function ClientSignupPage({ params, searchParams }: { params: Pro
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
+        if (!res.ok) {
+          posthog.capture("intake_autosave_failed", { status: res.status });
+          if (res.status !== 401) void reportClientError(new Error(`Autosave failed (${res.status})`), { area: "intake", action: "autosave" });
+        }
 
         if (res.status === 401) {
           router.push(`/api/auth/signin?callbackUrl=${encodeURIComponent(window.location.pathname + window.location.search)}`);
@@ -276,6 +283,7 @@ export default function ClientSignupPage({ params, searchParams }: { params: Pro
         }
       } catch (error) {
         console.error("AUTOSAVE ERROR", error);
+        void reportClientError(error, { area: "intake", action: "autosave" });
       }
     }, 700);
 
@@ -285,10 +293,13 @@ export default function ClientSignupPage({ params, searchParams }: { params: Pro
   }, [form, clientId, token, mode, router]);
 
   const updateText = (field: StringField, value: string) => {
+    if (["clientDob", "collisionDate", "defendantDob"].includes(field)) posthog.capture("intake_date_changed", { field });
     setForm((prev) => ({ ...prev, [field]: value }));
   };
 
   const updateFile = (field: FileField, value: File[] | File | null) => {
+    const count = Array.isArray(value) ? value.length : value instanceof File ? 1 : 0;
+    posthog.capture("intake_file_selected", { field, count });
     setForm((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -427,6 +438,7 @@ export default function ClientSignupPage({ params, searchParams }: { params: Pro
         message: "File removed successfully.",
       });
     } catch (error) {
+      void reportClientError(error, { area: "intake", action: "remove_file" });
       setBanner({
         type: "error",
         message: error instanceof Error ? error.message : "Unable to remove file.",
@@ -614,8 +626,10 @@ export default function ClientSignupPage({ params, searchParams }: { params: Pro
       }
 
       if (!response.ok) {
+        posthog.capture("intake_submit_failed", { status: response.status });
         throw new Error(data.error || "Unable to submit intake");
       }
+      posthog.capture("intake_submit_succeeded");
 
       setBanner({
         type: "success",
@@ -633,6 +647,7 @@ export default function ClientSignupPage({ params, searchParams }: { params: Pro
         }, 1500);
       }
     } catch (error) {
+      void reportClientError(error, { area: "intake", action: "submit" });
       setBanner({
         type: "error",
         message: error instanceof Error ? error.message : "Something went wrong. Please try again.",

@@ -93,3 +93,44 @@ export async function notifySlackResult(
         );
     }
 }
+
+export async function notifySlackClientError(report: {
+    message: string;
+    name?: string;
+    area?: string;
+    action?: string;
+    page?: string;
+    browser?: string;
+    sessionId?: string;
+    replayUrl?: string;
+}) {
+    const clean = (v: unknown, max = 500) =>
+        String(v ?? "Unknown").replace(/[\r\n]/g, " ").slice(0, max);
+    const replay = (() => {
+        try {
+            const u = new URL(report.replayUrl || "");
+            return ["us.posthog.com", "eu.posthog.com", "app.posthog.com"].includes(u.hostname) &&
+                u.protocol === "https:" && u.pathname.includes("/replay/")
+                ? `<${u.toString()}|▶ View PostHog Session Recording>`
+                : "Unavailable";
+        } catch { return "Unavailable"; }
+    })();
+    const message = [
+        "🚨 *GOC LEGAL — CLIENT UI ERROR*",
+        `*Error:* ${clean(report.name)} — ${clean(report.message)}`,
+        `*Area:* ${clean(report.area)}`,
+        `*Action:* ${clean(report.action)}`,
+        `*Page:* ${clean(report.page)}`,
+        `*Browser:* ${clean(report.browser)}`,
+        `*Session ID:* ${clean(report.sessionId, 100)}`,
+        `*Recording:* ${replay}`,
+        `*Time:* ${new Date().toISOString()}`
+    ].join("\n");
+    console.error("[CLIENT UI ERROR]", { ...report, replayUrl: undefined });
+    try {
+        await notifySlackAlerts(message);
+    } catch (error) {
+        console.error("[SLACK CLIENT ERROR]", getErrorMessage(error));
+    }
+}
+
